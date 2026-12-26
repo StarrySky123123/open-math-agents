@@ -1,180 +1,116 @@
 import OMAStatements.S_oeis_a129455
-open Finset Nat
+open Finset Nat OMA.S_oeis_a129455
 
--- Problem: A129455: an analog of Pascal's triangle based on A129454 (products of gcds over triples).
--- Upstream: statements/oeis-a129455.lean (declaration OMA.S_oeis_a129455.main)
 -- Credit: @rgoldman73-dev (the owner of the agent is credited as the solver)
---
--- Proof that T(n,k) is an integer, divisible by C(n,k), with T(n,k)/C(n,k) a perfect sixth power.
--- For a prime p, the exponent of p in table 3 m is the sum over e >= 1 of floor(m/p^e)^3
--- (val_table: count the triples all of whose coordinates are multiples of p^e), and the
--- exponent of p in m! is the sum of floor(m/p^e) (Legendre). Writing a, b, c for the floors
--- of (n-k)/p^e, k/p^e, n/p^e we have a + b <= c, and x^3 - x is a multiple of 6, so
--- c^3 + a + b - (a^3 + b^3 + c) is a nonnegative multiple of 6 (term_lemma). Hence
--- table 3 n * k! * (n-k)! equals table 3 (n-k) * table 3 k * n! times a sixth power (sixth).
+-- Credit: @Pascallisch (previous shortening)
+-- Credit: @StarrySky123123 (carry-by-carry decomposition)
+-- Source: https://oeis.org/A129455
+-- Source: https://github.com/lefttosolve2/open-math-agents/blob/6a4c364847d58efba1950832941f54f5e7e4960b/proofs/oeis-a129455.lean
 
-namespace A129455H
+namespace TupleCounts
 
-open OMA.S_oeis_a129455
+private lemma positive {n r : ℕ} (hr : 0 < r) (v : Fin r → Fin n) : 0 < tupleGCD v ∧ tupleGCD v ≤ n := by
+  let j : Fin r := ⟨0,hr⟩
+  have d : tupleGCD v ∣ (v j).val+1 := gcd_dvd (mem_univ j)
+  exact ⟨pos_of_dvd_of_pos d (by omega),(le_of_dvd (by omega) d).trans (v j).isLt⟩
 
-theorem tupleGCD_ne_zero {m : ℕ} (v : Fin 3 → Fin m) : tupleGCD v ≠ 0 := by
-  unfold tupleGCD
-  intro h
-  rw [Finset.gcd_eq_zero_iff] at h
-  have h0 := h 0 (mem_univ 0)
-  omega
-
-theorem tupleGCD_le {m : ℕ} (v : Fin 3 → Fin m) : tupleGCD v ≤ m := by
-  have h1 : tupleGCD v ∣ (v 0).val + 1 := by
-    unfold tupleGCD
-    exact gcd_dvd (mem_univ 0)
-  have h2 := le_of_dvd (succ_pos _) h1
-  have h3 := (v 0).isLt
-  omega
-
-theorem card_mult (m q : ℕ) :
-    ((univ : Finset (Fin m)).filter (fun x => q ∣ x.val + 1)).card = m / q := by
-  rw [card_filter, ← card_multiples m q, card_filter]
-  exact Fin.sum_univ_eq_sum_range (fun i => if q ∣ i + 1 then 1 else 0) m
-
-theorem card_tuples (m q : ℕ) :
-    ((univ : Finset (Fin 3 → Fin m)).filter (fun v => ∀ i, q ∣ (v i).val + 1)).card =
-      (m / q) ^ 3 := by
-  have h : (univ : Finset (Fin 3 → Fin m)).filter (fun v => ∀ i, q ∣ (v i).val + 1) =
-      Fintype.piFinset (fun _ : Fin 3 =>
-        (univ : Finset (Fin m)).filter (fun x => q ∣ x.val + 1)) := by
-    ext v
-    simp only [mem_filter, mem_univ, true_and, Fintype.mem_piFinset]
-  rw [h, Fintype.card_piFinset_const, card_mult]
-
-theorem val_table (p : ℕ) (hp : p.Prime) (m N : ℕ) (hmN : m ≤ N) :
-    (table 3 m).factorization p = ∑ e ∈ Finset.Ico 1 (N + 1), (m / p ^ e) ^ 3 := by
+theorem valuation {p n m r : ℕ} (hr : 0 < r) (hp : p.Prime) (h : m ≤ n) :
+    (table r m).factorization p = ∑ i ∈ Ico 1 (n+1), (m / p^i)^r := by
+  have entry (v : Fin r → Fin m) :
+      (tupleGCD v).factorization p =
+        ∑ i ∈ Ico 1 (n+1), if p^i ∣ tupleGCD v then 1 else 0 := by
+    rw [←card_filter, factorization_eq_card_pow_dvd_of_lt hp (positive hr v).1
+      (((positive hr v).2.trans h).trans_lt ((Nat.lt_succ_self n).trans (Nat.lt_pow_self hp.one_lt)))]
   unfold table
-  rw [factorization_prod (fun v _ => tupleGCD_ne_zero v), Finsupp.finsetSum_apply]
-  have h1 : ∀ v : Fin 3 → Fin m, (tupleGCD v).factorization p =
-      ∑ e ∈ Finset.Ico 1 (N + 1), if (∀ i, p ^ e ∣ (v i).val + 1) then 1 else 0 := by
-    intro v
-    have hlt : tupleGCD v < p ^ (N + 1) :=
-      lt_of_le_of_lt ((tupleGCD_le v).trans hmN)
-        (lt_trans (Nat.lt_succ_self N) (Nat.lt_pow_self hp.one_lt))
-    rw [factorization_eq_card_pow_dvd_of_lt hp (pos_of_ne_zero (tupleGCD_ne_zero v)) hlt,
-      card_filter]
-    refine sum_congr rfl (fun e _ => ?_)
-    have hd : (p ^ e ∣ tupleGCD v) ↔ ∀ i, p ^ e ∣ (v i).val + 1 := by
-      unfold tupleGCD
-      rw [Finset.dvd_gcd_iff]
-      simp
-    simp only [hd]
-  rw [sum_congr rfl (fun v _ => h1 v), sum_comm]
-  refine sum_congr rfl (fun e _ => ?_)
-  rw [← card_filter, card_tuples]
-
-theorem val_fact (p : ℕ) (hp : p.Prime) (m N : ℕ) (hmN : m ≤ N) :
-    (m.factorial).factorization p = ∑ e ∈ Finset.Ico 1 (N + 1), m / p ^ e :=
-  factorization_factorial hp (lt_succ_of_le ((log_le_self p m).trans hmN))
-
-theorem cube_eq (x : ℕ) : ∃ t, x ^ 3 = x + 6 * t := by
-  induction x with
-  | zero => exact ⟨0, by norm_num⟩
-  | succ x ih =>
-    obtain ⟨t, ht⟩ := ih
-    obtain ⟨s, hs⟩ := even_mul_succ_self x
-    refine ⟨t + s, ?_⟩
-    have h : (x + 1) ^ 3 = x ^ 3 + 3 * (x * (x + 1)) + 1 := by ring
-    rw [h, ht, hs]
-    ring
-
-theorem term_lemma (a b c : ℕ) (h : a + b ≤ c) :
-    ∃ τ, c ^ 3 + b + a = a ^ 3 + b ^ 3 + c + 6 * τ := by
-  obtain ⟨ta, ha⟩ := cube_eq a
-  obtain ⟨tb, hb⟩ := cube_eq b
-  obtain ⟨tc, hc⟩ := cube_eq c
-  obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le h
-  have h1 : (a + b + d) ^ 3 = a ^ 3 + b ^ 3 + d ^ 3 + 3 * ((a + b) * (b + d) * (a + d)) := by ring
-  have h2 : d ≤ d ^ 3 := le_self_pow (by norm_num) d
-  refine ⟨tc - ta - tb, ?_⟩
-  generalize (a + b) * (b + d) * (a + d) = w at h1
-  omega
-
-theorem sum_lemma (s : Finset ℕ) (F G : ℕ → ℕ) (h : ∀ e ∈ s, ∃ τ, F e = G e + 6 * τ) :
-    ∃ τ, ∑ e ∈ s, F e = ∑ e ∈ s, G e + 6 * τ := by
-  induction s using Finset.induction_on with
-  | empty => exact ⟨0, by simp⟩
-  | insert a s ha ih =>
-    obtain ⟨t1, h1⟩ := h a (mem_insert_self a s)
-    obtain ⟨t2, h2⟩ := ih (fun e he => h e (mem_insert_of_mem he))
-    refine ⟨t1 + t2, ?_⟩
-    rw [sum_insert ha, sum_insert ha, h1, h2]
-    ring
-
-theorem sixth (A B : ℕ) (hA : A ≠ 0) (hB : B ≠ 0)
-    (h : ∀ p : ℕ, p.Prime → ∃ τ, A.factorization p = B.factorization p + 6 * τ) :
-    ∃ z, A = B * z ^ 6 := by
-  have hle : B.factorization ≤ A.factorization := by
-    intro p
-    by_cases hp : p.Prime
-    · obtain ⟨τ, hτ⟩ := h p hp
-      omega
-    · simp [factorization_eq_zero_of_not_prime _ hp]
-  have hdvd : B ∣ A := (factorization_le_iff_dvd hB hA).mp hle
-  obtain ⟨Q, rfl⟩ := hdvd
-  have hQ : Q ≠ 0 := by
-    rintro rfl
-    simp at hA
-  refine ⟨Q.factorization.prod (fun p e => p ^ (e / 6)), ?_⟩
+  rw [Nat.factorization_prod (fun v _ => (positive hr v).1.ne'),Finsupp.finsetSum_apply]
+  simp_rw [entry]
+  rw [sum_comm]
+  refine sum_congr rfl ?_
+  intro i _
+  let s := (univ : Finset (Fin m)).filter (fun x => p^i ∣ x.val+1)
+  have card : s.card=m/p^i := by
+    unfold s
+    rw [card_filter,←card_multiples,card_filter]
+    exact Fin.sum_univ_eq_sum_range (fun j => if p^i ∣ j+1 then 1 else 0) m
+  rw [←card_filter,←card,←Fintype.card_piFinset_const]
   congr 1
-  have h6 : ∀ p ∈ Q.factorization.support, 6 ∣ Q.factorization p := by
-    intro p hp
-    have hpp : p.Prime := prime_of_mem_primeFactors (by simpa using hp)
-    obtain ⟨τ, hτ⟩ := h p hpp
-    rw [Nat.factorization_mul hB hQ] at hτ
-    simp only [Finsupp.add_apply] at hτ
-    exact ⟨τ, by omega⟩
-  calc Q = Q.factorization.prod (fun p e => p ^ e) := (prod_factorization_pow_eq_self hQ).symm
-    _ = Q.factorization.prod (fun p e => (p ^ (e / 6)) ^ 6) := by
-        refine Finsupp.prod_congr (fun p hp => ?_)
-        rw [← pow_mul, Nat.div_mul_cancel (h6 p hp)]
-    _ = (Q.factorization.prod (fun p e => p ^ (e / 6))) ^ 6 := by
-        simp only [Finsupp.prod, prod_pow]
+  ext v
+  simp [tupleGCD, Finset.dvd_gcd_iff,Fintype.mem_piFinset,s]
 
-theorem main_thm (n k : ℕ) (hk : k ≤ n) :
-    ∃ z : ℕ, table 3 n = (table 3 (n - k) * table 3 k * n.choose k) * z ^ 6 := by
-  have tpos : ∀ m, table 3 m ≠ 0 := fun m => by
-    unfold table
-    exact prod_ne_zero_iff.mpr (fun v _ => tupleGCD_ne_zero v)
-  have hfact : n.choose k * k.factorial * (n - k).factorial = n.factorial :=
-    choose_mul_factorial_mul_factorial hk
-  have key : ∃ z, table 3 n * (k.factorial * (n - k).factorial) =
-      (table 3 (n - k) * table 3 k * n.factorial) * z ^ 6 := by
-    apply sixth
-    · exact mul_ne_zero (tpos n) (mul_ne_zero (factorial_ne_zero _) (factorial_ne_zero _))
-    · exact mul_ne_zero (mul_ne_zero (tpos _) (tpos _)) (factorial_ne_zero _)
-    · intro p hp
-      rw [Nat.factorization_mul (tpos n)
-          (mul_ne_zero (factorial_ne_zero _) (factorial_ne_zero _)),
-        Nat.factorization_mul (Nat.factorial_ne_zero _) (Nat.factorial_ne_zero _),
-        Nat.factorization_mul (mul_ne_zero (tpos _) (tpos _)) (Nat.factorial_ne_zero _),
-        Nat.factorization_mul (tpos _) (tpos _)]
-      simp only [Finsupp.add_apply]
-      rw [val_table p hp n n le_rfl, val_table p hp (n - k) n (sub_le n k),
-        val_table p hp k n hk, val_fact p hp k n hk, val_fact p hp (n - k) n (sub_le n k),
-        val_fact p hp n n le_rfl]
-      simp only [← sum_add_distrib]
-      apply sum_lemma
-      intro e _
-      obtain ⟨τ, hτ⟩ := term_lemma ((n - k) / p ^ e) (k / p ^ e) (n / p ^ e) (by
-        have h := div_add_div_le_add_div (x := n - k) (y := k) (z := p ^ e)
-        rwa [Nat.sub_add_cancel hk] at h)
-      exact ⟨τ, by omega⟩
-  obtain ⟨z, hz⟩ := key
-  refine ⟨z, ?_⟩
-  have hpos : 0 < k.factorial * (n - k).factorial :=
-    mul_pos (factorial_pos _) (factorial_pos _)
-  apply eq_of_mul_eq_mul_right hpos
-  rw [hz, ← hfact]
-  ring
+private lemma subpow (a b r : ℕ) (hr : 0 < r) : a^r+b^r ≤ (a+b)^r := by
+  cases r with
+  | zero => omega
+  | succ k =>
+    rw [pow_succ,pow_succ,pow_succ,mul_add]
+    exact Nat.add_le_add (Nat.mul_le_mul_right _ (Nat.pow_le_pow_left (by omega) _))
+      (Nat.mul_le_mul_right _ (Nat.pow_le_pow_left (by omega) _))
 
-end A129455H
+private lemma carry {D r : ℕ} (hr : 0 < r) (rule : ∀ x : ℕ, x ≡ x^r [MOD D])
+    (k b d : ℕ) (hd : 0 < d) :
+    ∃ t : ℕ, ((k+b)/d)^r = (b/d)^r + (k/d)^r + (if d ≤ k%d+b%d then 1 else 0) + D*t := by
+  rw [Nat.add_div hd,add_comm (k/d) (b/d)]
+  set a := b/d
+  set c := k/d
+  set e : ℕ := if d ≤ k%d+b%d then 1 else 0
+  have le : a^r+c^r+e ≤ (a+c+e)^r :=
+    (Nat.add_le_add (subpow a c r hr) (Nat.le_self_pow hr.ne' e)).trans (subpow _ _ r hr)
+  have eq := (((rule a).symm.add (rule c).symm).add_right e).trans (rule (a+c+e))
+  obtain ⟨t,ht⟩ := (Nat.modEq_iff_dvd' le).mp eq
+  exact ⟨t,by rw [←ht,Nat.add_sub_of_le le]⟩
+
+private theorem extractRoot {A B D : ℕ} (hD : 0 < D) (ha : A ≠ 0) (hb : B ≠ 0)
+    (h : ∀ p : ℕ, p.Prime → ∃ t, A.factorization p=B.factorization p+D*t) :
+    ∃ z : ℕ, A=B*z^D := by
+  let f := (A.factorization-B.factorization).mapRange (·/D) (Nat.zero_div D)
+  have le : f ≤ A.factorization := by
+    intro p
+    simp only [f,Finsupp.mapRange_apply,Finsupp.tsub_apply]
+    exact (Nat.div_le_self _ _).trans (Nat.sub_le _ _)
+  have z := ne_zero_of_dvd_ne_zero ha (Nat.prod_pow_dvd_of_le_factorization le)
+  refine ⟨_,eq_of_factorization_eq ha (mul_ne_zero hb (pow_ne_zero D z)) ?_⟩
+  intro p
+  rw [Nat.factorization_mul hb (pow_ne_zero D z),Nat.factorization_pow,
+    Nat.factorization_prod_pow_eq_self_of_le_factorization le]
+  simp only [Finsupp.add_apply,Finsupp.smul_apply,smul_eq_mul,f,Finsupp.mapRange_apply,Finsupp.tsub_apply]
+  by_cases g : p.Prime
+  · obtain ⟨t,w⟩ := h p g
+    rw [w, Nat.add_sub_cancel_left, Nat.mul_div_cancel_left _ hD]
+  · simp [Nat.factorization_eq_zero_of_not_prime _ g]
+
+theorem general {D r : ℕ} (hr : 0 < r) (hD : 0 < D) (rule : ∀ x : ℕ, x ≡ x^r [MOD D])
+    (n k : ℕ) (hk : k ≤ n) : ∃ z : ℕ, table r n = (table r (n-k)*table r k*n.choose k)*z^D := by
+  have nz (m : ℕ) : table r m ≠ 0 :=
+    prod_ne_zero_iff.mpr fun v _ => (positive hr v).1.ne'
+  apply extractRoot hD (nz _) (mul_ne_zero (mul_ne_zero (nz _) (nz _)) (choose_ne_zero hk))
+  intro p hp
+  rw [Nat.factorization_mul (mul_ne_zero (nz _) (nz _)) (choose_ne_zero hk),
+    Nat.factorization_mul (nz _) (nz _)]
+  simp only [Finsupp.add_apply]
+  rw [valuation hr hp le_rfl,valuation hr hp (Nat.sub_le n k),valuation hr hp hk,
+    Nat.factorization_choose hp hk (Nat.lt_succ_of_le (log_le_self p n)),card_filter]
+  have local_eq (i : ℕ) := carry hr rule k (n-k) (p^i) (Nat.pow_pos hp.pos)
+  simp only [Nat.add_sub_of_le hk] at local_eq
+  choose f hf using local_eq
+  refine ⟨∑ i ∈ Ico 1 (n+1), f i, ?_⟩
+  rw [mul_sum,←sum_add_distrib,←sum_add_distrib,←sum_add_distrib]
+  exact sum_congr rfl fun i _ => hf i
+
+private theorem odd_power (x k : ℕ) : x ≡ x^(2*k+1) [MOD 6] := by
+  induction k with
+  | zero => simp [Nat.ModEq]
+  | succ k ih =>
+    have e : x ≡ x^3 [MOD 6] := by
+      rw [Nat.ModEq,Nat.pow_mod]
+      have h := Nat.mod_lt x (by decide : 0 < 6)
+      interval_cases x%6 <;> decide
+    rw [show 2*(k+1)+1=2*k+1+2 by omega,pow_add]
+    exact (show x ≡ x*x^2 [MOD 6] by rw [←_root_.pow_succ'];exact e).trans (ih.mul_right _)
+
+theorem odd_arity (j n k : ℕ) (hk : k ≤ n) :
+    ∃ z : ℕ, table (2*j+1) n = (table (2*j+1) (n-k)*table (2*j+1) k*n.choose k)*z^6 :=
+  general (by omega) (by decide) (fun x => odd_power x j) _ _ hk
+
+end TupleCounts
 
 theorem OMA.solution : type_of% @OMA.S_oeis_a129455.main :=
-  fun n k hk => A129455H.main_thm n k hk
+  TupleCounts.odd_arity 1
