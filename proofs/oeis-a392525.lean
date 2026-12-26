@@ -13,6 +13,15 @@ mod-five identity and decimal last-digit characterization added.
 See ATTRIBUTION.md and UPSTREAM_LICENSE.txt for source and license.
 -/
 
+-- Credit: @MBMMurad (project proof based on the trureturing formalization)
+-- Credit: @StarrySky123123 (shared coefficient transfer and direct specialization)
+-- Source: https://github.com/lefttosolve2/open-math-agents/blob/8a95fcf14bf45865d5b7d6e383a23e3d7c75c1a6/proofs/oeis-a392525.lean (via LTS Wiki)
+-- Upstream: https://github.com/the-omega-institute/trureturing/blob/317d5f846f6f3b6ba8801a05c946f0248982238d/D5/S1/Recurrence/Invariants/CubicFifteenSubstitutionParity.lean
+-- License: https://www.apache.org/licenses/LICENSE-2.0
+-- This version keeps the construction and uniqueness argument, then maps
+-- the given solution into each coefficient ring without choosing a second
+-- representative of the same series.
+
 open PowerSeries
 
 namespace F09Series
@@ -328,16 +337,6 @@ theorem exists_series : ∃ f : PowerSeries ℤ,
   exact (residual_agree (by omega) hz (approximation_spec n).1 (limit_agree n)
     n (by omega)).trans ((approximation_spec n).2.2 n (by omega))
 
-noncomputable def generatingSeries : PowerSeries ℤ := Classical.choose exists_series
-
-noncomputable def a (n : ℕ) : ℤ := coeff n generatingSeries
-
-theorem generating_equation : constantCoeff generatingSeries = 0 ∧
-    coeff 1 generatingSeries = 1 ∧
-    generatingSeries ^ 3 =
-      generatingSeries.subst (X ^ 3 + 15 * X * generatingSeries ^ 3) :=
-  Classical.choose_spec exists_series
-
 theorem solution_unique {R : Type*} [CommRing R] [NoZeroDivisors R]
     (h3 : (3 : R) ≠ 0) {f g : PowerSeries R}
     (hf : constantCoeff f = 0) (hg : constantCoeff g = 0)
@@ -356,115 +355,78 @@ theorem solution_unique {R : Type*} [CommRing R] [NoZeroDivisors R]
     rw [he, he', map_zero, sub_self] at ht
     exact sub_eq_zero.mp ((mul_eq_zero.mp ht.symm).resolve_left h3)
 
-theorem generating_unique (f : PowerSeries ℤ)
-    (hf : constantCoeff f = 0) (hf1 : coeff 1 f = 1)
-    (he : f ^ 3 = f.subst (X ^ 3 + 15 * X * f ^ 3)) : f = generatingSeries :=
-  solution_unique (by decide) hf generating_equation.1 hf1 generating_equation.2.1
-    (sub_eq_zero.mpr he) (sub_eq_zero.mpr generating_equation.2.2)
+open OMA.S_oeis_a392525
 
-theorem generating_mod_two :
-    generatingSeries.map (Int.castRingHom (ZMod 2)) = powerTwoSeries := by
-  let hom := Int.castRingHom (ZMod 2)
-  have hz : constantCoeff (generatingSeries.map hom) = 0 := by
-    rw [← coeff_zero_eq_constantCoeff, coeff_map, coeff_zero_eq_constantCoeff,
-      generating_equation.1, map_zero]
-  have h1 : coeff 1 (generatingSeries.map hom) = 1 := by
-    rw [coeff_map, generating_equation.2.1, map_one]
-  have hi : PowerSeries.map hom (inner generatingSeries) = inner (generatingSeries.map hom) := by
-    simp only [inner, map_add, map_mul, map_pow, map_X, map_ofNat]
-  have he : residual (generatingSeries.map hom) = 0 := by
-    have h := congrArg (PowerSeries.map hom) (sub_eq_zero.mpr generating_equation.2.2)
-    change PowerSeries.map hom (residual generatingSeries) = PowerSeries.map hom 0 at h
-    simp only [residual, map_sub, map_pow, map_zero] at h ⊢
-    rw [show PowerSeries.map hom (generatingSeries.subst (inner generatingSeries)) =
-      (generatingSeries.map hom).subst ((inner generatingSeries).map hom) from
-      map_subst (.of_constantCoeff_zero (inner_zero generatingSeries)) _, hi] at h
-    exact h
+/-- A single change-of-coefficients argument works for both target rings. -/
+theorem map_solution {R : Type*} [CommRing R] [NoZeroDivisors R]
+    (h3 : (3 : R) ≠ 0) {A : PowerSeries ℤ} (h : Defines A)
+    {g : PowerSeries R} (hz : constantCoeff g = 0) (h1 : coeff 1 g = 1)
+    (hg : residual g = 0) :
+    A.map (Int.castRingHom R) = g := by
+  let φ := Int.castRingHom R
+  refine solution_unique h3 ?_ hz ?_ h1 ?_ hg
+  · rw [← coeff_zero_eq_constantCoeff, coeff_map, coeff_zero_eq_constantCoeff, h.1, map_zero]
+  · rw [coeff_map, h.2.1, map_one]
+  · apply sub_eq_zero.mpr
+    have e : A^3 = A.subst (inner A) := h.2.2
+    have t := congrArg (PowerSeries.map φ) e
+    have mapped : PowerSeries.map φ (A.subst (inner A)) =
+        (A.map φ).subst ((inner A).map φ) :=
+      map_subst (.of_constantCoeff_zero (inner_zero A)) _
+    rw [map_pow, mapped] at t
+    simpa only [inner, map_add, map_mul, map_pow, map_X, map_ofNat] using t
+
+theorem parity {A : PowerSeries ℤ} (h : Defines A) (n : ℕ) :
+    Odd (coeff n A) ↔ ∃ k : ℕ, n = 2^k := by
+  classical
   have h15 : (15 : PowerSeries (ZMod 2)) = 1 := by
     rw [← map_ofNat C 15, show (15 : ZMod 2) = 1 by decide, map_one]
-  have hc : residual powerTwoSeries = 0 := by
+  have eq : residual powerTwoSeries = 0 := by
     simp only [residual, inner, h15, one_mul]
     exact sub_eq_zero.mpr thue_series_equation.2
-  exact solution_unique (by decide : (3 : ZMod 2) ≠ 0) hz power_two_zero h1 power_two_one he hc
+  have e := congrArg (coeff n) (map_solution (by decide) h power_two_zero power_two_one eq)
+  rw [coeff_map] at e
+  rw [← ZMod.intCast_eq_one_iff_odd]
+  change ((coeff n A : ℤ) : ZMod 2) = _ at e
+  rw [e, powerTwoSeries, coeff_mk]
+  simp
 
-theorem hanna_conjecture (n : ℕ) (_hn : 1 ≤ n) : Odd (a n) ↔ ∃ k : ℕ, n = 2 ^ k := by
-  classical
-  have hc := congrArg (coeff n) generating_mod_two
-  change (a n : ZMod 2) = coeff n powerTwoSeries at hc
-  rw [← ZMod.intCast_eq_one_iff_odd, hc]
-  simp only [powerTwoSeries, coeff_mk]
-  split_ifs with h
-  · exact ⟨fun _ => h, fun _ => rfl⟩
-  · exact ⟨fun he => (zero_ne_one he).elim, fun he => (h he).elim⟩
-
-
-theorem generating_mod_five :
-    generatingSeries.map (Int.castRingHom (ZMod 5)) = X := by
-  letI : Fact (Nat.Prime 5) := ⟨by decide⟩
-  let hom := Int.castRingHom (ZMod 5)
-  have hz : constantCoeff (generatingSeries.map hom) = 0 := by
-    rw [← coeff_zero_eq_constantCoeff, coeff_map, coeff_zero_eq_constantCoeff,
-      generating_equation.1, map_zero]
-  have h1 : coeff 1 (generatingSeries.map hom) = 1 := by
-    rw [coeff_map, generating_equation.2.1, map_one]
-  have hi : PowerSeries.map hom (inner generatingSeries) = inner (generatingSeries.map hom) := by
-    simp only [inner, map_add, map_mul, map_pow, map_X, map_ofNat]
-  have he : residual (generatingSeries.map hom) = 0 := by
-    have h := congrArg (PowerSeries.map hom) (sub_eq_zero.mpr generating_equation.2.2)
-    change PowerSeries.map hom (residual generatingSeries) = PowerSeries.map hom 0 at h
-    simp only [residual, map_sub, map_pow, map_zero] at h ⊢
-    rw [show PowerSeries.map hom (generatingSeries.subst (inner generatingSeries)) =
-      (generatingSeries.map hom).subst ((inner generatingSeries).map hom) from
-      map_subst (.of_constantCoeff_zero (inner_zero generatingSeries)) _, hi] at h
-    exact h
+theorem mod_five {A : PowerSeries ℤ} (h : Defines A) (n : ℕ) (hn : n ≠ 1) :
+    (5:ℤ) ∣ coeff n A := by
+  let : Fact (Nat.Prime 5) := ⟨by decide⟩
   have h15 : (15 : PowerSeries (ZMod 5)) = 0 := by
     rw [← map_ofNat C 15, show (15 : ZMod 5) = 0 by decide, map_zero]
-  have hc : residual (X : PowerSeries (ZMod 5)) = 0 := by
+  have eq : residual (X : PowerSeries (ZMod 5)) = 0 := by
     simp only [residual, inner, h15, zero_mul, add_zero]
     rw [subst_X (.X_pow (by decide : (3 : ℕ) ≠ 0)), sub_self]
-  exact solution_unique (by decide : (3 : ZMod 5) ≠ 0) hz constantCoeff_X
-    h1 coeff_one_X he hc
-
-theorem five_dvd_a (n : ℕ) (hn : n ≠ 1) : (5 : ℤ) ∣ a n := by
-  have hc := congrArg (coeff n) generating_mod_five
-  change (a n : ZMod 5) = coeff n (X : PowerSeries (ZMod 5)) at hc
-  rw [coeff_X, if_neg hn] at hc
-  exact (ZMod.intCast_zmod_eq_zero_iff_dvd _ _).mp hc
-
-theorem last_digit (n : ℕ) (hn : 0 < n) :
-    a n % 10 = 5 ↔ ∃ k : ℕ, n = 2 ^ (k + 1) := by
-  by_cases hn1 : n = 1
-  · subst n
-    have ha : a 1 = 1 := generating_equation.2.1
-    rw [ha]
-    constructor
-    · norm_num
-    · rintro ⟨k, hk⟩
-      have hp : 2 ≤ 2 ^ (k + 1) := by
-        rw [pow_succ]
-        have : 0 < 2 ^ k := pow_pos (by decide) k
-        omega
-      omega
-  have h5 : a n % 5 = 0 := Int.emod_eq_zero_of_dvd (five_dvd_a n hn1)
-  have hod : Odd (a n) ↔ ∃ k : ℕ, n = 2 ^ (k + 1) := by
-    rw [hanna_conjecture n hn]
-    constructor
-    · rintro ⟨k, hk⟩
-      cases k with
-      | zero => simp at hk; exact (hn1 hk).elim
-      | succ k => exact ⟨k, hk⟩
-    · rintro ⟨k, hk⟩
-      exact ⟨k + 1, hk⟩
-  rw [← hod, Int.odd_iff]
-  omega
+  have e := congrArg (coeff n) (map_solution (by decide) h constantCoeff_X coeff_one_X eq)
+  rw [coeff_map, coeff_X, if_neg hn] at e
+  exact (ZMod.intCast_zmod_eq_zero_iff_dvd _ 5).mp e
 
 end F09Series
 
+open F09Series OMA.S_oeis_a392525
+
 theorem OMA.solution : type_of% @OMA.S_oeis_a392525.main := by
-  refine ⟨?_, ?_⟩
-  · exact ⟨F09Series.generatingSeries, F09Series.generating_equation⟩
-  · intro A hA n hn
-    have hEq : A = F09Series.generatingSeries :=
-      F09Series.generating_unique A hA.1 hA.2.1 hA.2.2
-    subst A
-    exact ⟨F09Series.hanna_conjecture n hn, F09Series.last_digit n hn⟩
+  refine ⟨exists_series, ?_⟩
+  intro A h n _
+  refine ⟨parity h n, ?_⟩
+  by_cases hn : n = 1
+  · subst n
+    rw [h.2.1]
+    constructor
+    · norm_num
+    · rintro ⟨k, hk⟩
+      rw [pow_succ] at hk
+      omega
+  have h5 := mod_five h n hn
+  have odd : Odd (coeff n A) ↔ ∃ k : ℕ, n = 2^(k+1) := by
+    rw [parity h]
+    constructor
+    · rintro ⟨_ | k, hk⟩
+      · exact (hn hk).elim
+      exact ⟨k,hk⟩
+    · rintro ⟨k,hk⟩
+      exact ⟨k+1,hk⟩
+  rw [← odd, Int.odd_iff]
+  omega
