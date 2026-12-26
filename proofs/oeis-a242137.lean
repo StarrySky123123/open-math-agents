@@ -1,188 +1,135 @@
 import OMAStatements.S_oeis_a242137
 
-/-! The gap conjecture of Alex Ratushnyak (OEIS A242137). -/
-
-namespace TriangularGeometry
-
-open OMA.S_oeis_a242137
-
-def tri (m : ℕ) : ℕ := m * (m+1) / 2
-
-theorem twice_tri (m : ℕ) : 2 * tri m = m * (m+1) :=
-  Nat.mul_div_cancel' (Nat.two_dvd_mul_add_one m)
-
-theorem tri_mono : Monotone tri := by
-  intro a b h
-  dsimp [tri]
-  gcongr
-
-theorem triangular_bracket (N : ℕ) : ∃ m, tri m ≤ N^2 ∧ N^2 < tri (m+1) := by
-  have ex : ∃ j, N^2 < tri j := by
-    refine ⟨2*(N+1), ?_⟩
-    nlinarith only [twice_tri (2*(N+1))]
-  have hu := Nat.find_spec ex
-  cases he : Nat.find ex with
-  | zero => rw [he] at hu; simp [tri] at hu
-  | succ m =>
-    refine ⟨m, le_of_not_gt (Nat.find_min ex (show m < Nat.find ex by omega)), ?_⟩
-    simpa only [he] using hu
-
-theorem member_of_bracket (N k : ℕ) (hl : tri k ≤ N^2) (hu : N^2+N ≤ tri (k+1)) : P N := by
-  intro j hj
-  change N^2 < tri j ∧ tri j < N^2+N at hj
-  by_cases h : j ≤ k
-  · exact (not_lt_of_ge ((tri_mono h).trans hl)) hj.1
-  · exact (not_lt_of_ge (hu.trans (tri_mono (show k+1 ≤ j by omega)))) hj.2
-
-theorem large (N : ℕ) (hN : 200 ≤ N) (hp : P N) :
-    ¬ P (N+1) ∧ ¬ P (N+4) ∧ (P (N+2) ∨ P (N+5)) := by
-  obtain ⟨m, hlo, hnext⟩ := triangular_bracket N
-  have hhi : N^2+N ≤ tri (m+1) := le_of_not_gt fun h => hp (m+1) ⟨hnext,h⟩
-  have hbig := Nat.mul_le_mul_left N hN
-  have hleft : 7*N ≤ 5*m := by
-    by_contra! hh
-    have hmul := Nat.mul_le_mul (show 5*(m+1) ≤ 7*N+5 by omega)
-      (show 5*(m+2) ≤ 7*N+10 by omega)
-    nlinarith only [hmul, hnext, twice_tri (m+1), hbig, hN]
-  have hright : 7*m+3 ≤ 10*N := by
-    by_contra! hh
-    have hmul := Nat.mul_self_le_mul_self (show 10*N ≤ 7*m+2 by omega)
-    nlinarith only [hmul, hlo, twice_tri m, hbig, hN]
-  have shift (s : ℕ) : 2 * tri (m+s) = 2 * tri m + 2*s*m + s*(s+1) := by
-    rw [twice_tri, twice_tri]
-    ring
-  refine ⟨fun h => h (m+2) ?_, fun h => h (m+6) ?_, ?_⟩
-  · change (N+1)^2 < tri (m+2) ∧ tri (m+2) < (N+1)^2 + (N+1)
-    constructor <;> nlinarith only [shift 1, shift 2, hhi, hlo, hleft, hright, hN]
-  · change (N+4)^2 < tri (m+6) ∧ tri (m+6) < (N+4)^2 + (N+4)
-    constructor <;> nlinarith only [shift 1, shift 6, hhi, hlo, hleft, hright, hN]
-  by_cases h : tri (m+3) ≤ (N+2)^2
-  · left
-    apply member_of_bracket (N+2) (m+3) h
-    nlinarith only [shift 1, shift 4, hhi, hlo, hleft, hright, hN]
-  · right
-    apply member_of_bracket (N+5) (m+7)
-    · nlinarith only [shift 7, hlo, hright]
-    · push Not at h
-      nlinarith only [shift 3, shift 8, h, hleft, hN]
-
-end TriangularGeometry
-
-/-! A finite check of triangular-number gaps below 200. -/
-
-namespace TriangularSmall
+-- Credit: @studer (bracketing argument in the original #32451)
+-- Credit: @StarrySky123123 (uniform bounds and exact next gap)
+-- Source: https://oeis.org/A242137
+-- Source: https://github.com/lefttosolve2/open-math-agents/pull/32451
 
 open OMA.S_oeis_a242137
+namespace TriGap
+private def t (m : ℕ) := m*(m+1)/2
 
-private def tri (j : ℕ) : ℕ := j*(j+1)/2
+private lemma good (n j : ℕ) (l : t j ≤ n^2) (u : n^2+n ≤ t (j+1)) : P n := by
+  have mono : Monotone t := fun _ _ h => Nat.div_le_div_right (Nat.mul_le_mul h (by omega))
+  rintro m ⟨a,b⟩
+  rcases le_or_gt m j with e|e
+  · exact a.not_ge ((mono e).trans l)
+  · exact b.not_ge (u.trans (mono e))
 
-private theorem tri_mono : Monotone tri := fun _ _ h =>
-  Nat.div_le_div_right (Nat.mul_le_mul h (Nat.succ_le_succ h))
+private lemma bracket (n : ℕ) (h : P n) : ∃ j, t j ≤ n^2 ∧ n^2+n ≤ t (j+1) := by
+  have e : ∃ k, n^2 < t k := by
+    refine ⟨2*n+2,?_⟩
+    have v : 2*t (2*n+2)=(2*n+2)*(2*n+2+1) :=
+      Nat.mul_div_cancel' (Nat.two_dvd_mul_add_one _)
+    nlinarith
+  have hi := Nat.find_spec e
+  cases x : Nat.find e with
+  | zero => rw [x] at hi; simp [t] at hi
+  | succ j =>
+    rw [x] at hi
+    exact ⟨j,le_of_not_gt (Nat.find_min e (show j < Nat.find e by omega)),
+      le_of_not_gt (fun bad => h _ ⟨hi,bad⟩)⟩
 
-private theorem P_iff_next {n j : ℕ} (hleft : tri j ≤ n^2) (hright : n^2 < tri (j+1)) :
-    P n ↔ n^2+n ≤ tri (j+1) := by
-  constructor
-  · intro hp
-    exact Nat.le_of_not_gt (fun h => hp (j+1) ⟨hright,h⟩)
-  · intro h m hm
-    by_cases hs : m ≤ j
-    · exact (not_lt_of_ge ((tri_mono hs).trans hleft)) hm.1
-    · exact (not_lt_of_ge (h.trans (tri_mono (show j+1 ≤ m by omega)))) hm.2
+/-- No initial range is computed. The shifted linear bounds on j
+already hold at n = 2. -/
+theorem choices {n j : ℕ} (hn : 2 ≤ n) (l : t j ≤ n^2) (u : n^2+n ≤ t (j+1)) :
+    ¬ P (n+1) ∧
+    (P (n+2) ↔ t (j+3) ≤ (n+2)^2) ∧
+    (P (n+3) ↔ (n+3)^2+(n+3) ≤ t (j+5)) ∧
+    (¬ P (n+2) → ¬ P (n+4) ∧ P (n+5)) := by
+  have eq (s : ℕ) : 2*t (j+s) = (j+s)*(j+s+1) :=
+    Nat.mul_div_cancel' (Nat.two_dvd_mul_add_one _)
+  have g := eq 0
+  rw [add_zero] at g
+  have lo : 7*n ≤ 5*j+4 := by
+    by_contra! bad
+    have w := Nat.mul_le_mul (show 5*(j+1) ≤ 7*n by omega) (show 5*(j+2) ≤ 7*n+5 by omega)
+    nlinarith only [w,eq 1,u,hn]
+  have hi : 7*j+3 ≤ 10*n := by
+    by_contra! bad
+    have w := Nat.mul_self_le_mul_self (show 10*n ≤ 7*j+2 by omega)
+    nlinarith only [w,g,l,hn]
+  have up : 2*j+2 ≤ 3*n := by
+    by_contra! bad
+    have w := Nat.mul_self_le_mul_self (show 3*n ≤ 2*j+1 by omega)
+    nlinarith only [w,g,l,hn]
+  have a : t (j+3) < (n+2)^2+(n+2) := by nlinarith only [g,l,eq 3,up,hn]
+  have b : (n+3)^2 < t (j+5) := by nlinarith only [eq 1,eq 5,u,lo,hn]
+  refine ⟨fun h => h (j+2) ?_,⟨fun h => le_of_not_gt (fun v => h _ ⟨v,a⟩),
+      fun h => good _ (j+3) h ?_⟩,
+    ⟨fun h => le_of_not_gt (fun v => h _ ⟨b,v⟩),good _ (j+4) ?_⟩,?_⟩
+  · change (n+1)^2 < t (j+2) ∧ t (j+2) < (n+1)^2+(n+1)
+    constructor <;> nlinarith only [eq 1,eq 2,g,l,u,up,lo,hn]
+  · nlinarith only [eq 1,eq 4,u,lo,hn]
+  · nlinarith only [g,l,eq 4,up]
+  · intro miss
+    have v : (n+2)^2 < t (j+3) := lt_of_not_ge fun v =>
+      miss (good _ (j+3) v (by nlinarith only [eq 1,eq 4,u,lo,hn]))
+    refine ⟨fun h => h (j+6) ?_,good _ (j+7) ?_ ?_⟩
+    · change (n+4)^2 < t (j+6) ∧ t (j+6) < (n+4)^2+(n+4)
+      constructor <;> nlinarith only [eq 3,eq 6,v,g,l,lo,up,hn]
+    · nlinarith only [g,l,eq 7,hi]
+    · nlinarith only [eq 3,eq 8,lo,v]
 
-private def index (n : ℕ) : ℕ := ((8*n^2+1).sqrt-1)/2
-private def next (n : ℕ) : ℕ := tri (index n + 1)
-private def marked (n : ℕ) : Bool := decide (n^2+n ≤ next n)
-
-private theorem brackets : (List.range 205).all (fun n =>
-    decide (tri (index n) ≤ n^2 ∧ n^2 < next n)) = true := by decide +kernel
-
-private theorem checked {n : ℕ} (hn : n < 205) : P n ↔ marked n = true := by
-  have h := of_decide_eq_true (List.all_eq_true.mp brackets n (List.mem_range.mpr hn))
-  change P n ↔ decide (n^2+n ≤ tri (index n + 1)) = true
-  exact ⟨fun hp => decide_eq_true ((P_iff_next h.1 h.2).mp hp),
-    fun hb => (P_iff_next h.1 h.2).mpr (of_decide_eq_true hb)⟩
-
-private theorem cases_table : (List.range 200).all (fun n =>
-    decide (3 ≤ n → marked n = true →
-      marked (n+1) = false ∧ marked (n+4) = false ∧
-        (marked (n+2) = true ∨ marked (n+5) = true))) = true := by decide +kernel
-
-theorem small_case {n : ℕ} (hn : 3 ≤ n) (hlt : n < 200) (hp : P n) :
-    ¬P (n+1) ∧ ¬P (n+4) ∧ (P (n+2) ∨ P (n+5)) := by
-  have h := of_decide_eq_true (List.all_eq_true.mp cases_table n (List.mem_range.mpr hlt))
-  obtain ⟨h1,h4,h2 | h5⟩ := h hn ((checked (by omega)).mp hp)
-  all_goals
-    refine ⟨fun h => Bool.noConfusion (((checked (by omega)).mp h).symm.trans h1),
-      fun h => Bool.noConfusion (((checked (by omega)).mp h).symm.trans h4), ?_⟩
-  · exact Or.inl ((checked (by omega)).mpr h2)
-  · exact Or.inr ((checked (by omega)).mpr h5)
-
-theorem two_case : ¬P 3 ∧ P 4 := by
-  rw [checked (by decide : 3 < 205), checked (by decide : 4 < 205)]
-  decide +kernel
-
-theorem small_next {n : ℕ} (hn : 2 ≤ n) (hlt : n < 200) (hp : P n) :
-    ¬P (n+1) ∧ (P (n+2) ∨ (¬P (n+4) ∧ P (n+5))) := by
-  by_cases h : n = 2
-  · subst n
-    exact ⟨two_case.1, Or.inl two_case.2⟩
-  · obtain ⟨h1,h4,h2 | h5⟩ := small_case (by omega) hlt hp
-    · exact ⟨h1, Or.inl h2⟩
-    · exact ⟨h1, Or.inr ⟨h4,h5⟩⟩
-
-end TriangularSmall
-
-namespace TriangularGaps
-
-open OMA.S_oeis_a242137
-
-private theorem next_options (N : ℕ) (hN : 2 ≤ N) (hp : P N) :
-    ¬P (N+1) ∧ (P (N+2) ∨ (¬P (N+4) ∧ P (N+5))) := by
-  by_cases h : N < 200
-  · exact TriangularSmall.small_next hN h hp
-  · obtain ⟨h1,h4,h2 | h5⟩ := TriangularGeometry.large N (by omega) hp
-    · exact ⟨h1, Or.inl h2⟩
-    · exact ⟨h1, Or.inr ⟨h4,h5⟩⟩
-
-private theorem unbounded (m : ℕ) : ∃ N, m < N ∧ 2 ≤ N ∧ P N := by
+private theorem inf : (Set.ofPred P).Infinite := by
+  apply Set.infinite_of_forall_exists_gt
+  intro m
+  suffices ∃ n, m < n ∧ 2 ≤ n ∧ P n by
+    obtain ⟨n,a,_,p⟩ := this
+    exact ⟨n,p,a⟩
   induction m with
-  | zero => exact ⟨4, by decide, by decide, TriangularSmall.two_case.2⟩
+  | zero => exact ⟨2,by decide,le_rfl,good 2 2 (by decide) (by decide)⟩
   | succ m ih =>
-    obtain ⟨N, hm, hN, hp⟩ := ih
-    rcases (next_options N hN hp).2 with h2 | ⟨_, h5⟩
-    · exact ⟨N+2, by omega, by omega, h2⟩
-    · exact ⟨N+5, by omega, by omega, h5⟩
+    obtain ⟨n,a,b,p⟩ := ih
+    obtain ⟨j,h,g⟩ := bracket n p
+    by_cases e : P (n+2)
+    · exact ⟨_,by omega,by omega,e⟩
+    · exact ⟨_,by omega,by omega,((choices b h g).2.2.2 e).2⟩
 
-theorem consecutive (i : ℕ) (hi : 2 ≤ i) :
-    Nat.nth P (i+1) - Nat.nth P i = 2 ∨
-    Nat.nth P (i+1) - Nat.nth P i = 3 ∨
-    Nat.nth P (i+1) - Nat.nth P i = 5 := by
-  have hinf : (Set.ofPred P).Infinite := Set.infinite_of_forall_exists_gt fun m => by
-    obtain ⟨N, hm, _, hp⟩ := unbounded m
-    exact ⟨N, hp, hm⟩
-  have mono := Nat.nth_strictMono hinf
-  let N := Nat.nth P i
-  let M := Nat.nth P (i+1)
-  have hN : 2 ≤ N := hi.trans (mono.id_le i)
-  have hM : P M := Nat.nth_mem_of_infinite hinf _
-  have hlt : N < M := mono (Nat.lt_succ_self i)
-  have least (k : ℕ) (hk : N < k) (hp : P k) : M ≤ k := by
-    obtain ⟨j, rfl⟩ := Nat.subset_range_nth (p := P) (show k ∈ Set.ofPred P from hp)
-    exact mono.monotone (show i+1 ≤ j from mono.lt_iff_lt.mp hk)
-  obtain ⟨h1, h2 | ⟨h4,h5⟩⟩ := next_options N hN (Nat.nth_mem_of_infinite hinf _)
-  · have bound := least (N+2) (by omega) h2
-    have e : M ≠ N+1 := fun h => h1 (h ▸ hM)
-    change M-N=2 ∨ M-N=3 ∨ M-N=5
+/-- A direct decision rule for the successor, using two comparisons. -/
+theorem jump (i : ℕ) (hi : 2 ≤ i) :
+    let n := Nat.nth P i
+    ∃ j, t j ≤ n^2 ∧ n^2+n ≤ t (j+1) ∧
+      Nat.nth P (i+1)-n =
+        if t (j+3) ≤ (n+2)^2 then 2 else if (n+3)^2+(n+3) ≤ t (j+5) then 3 else 5 := by
+  intro n
+  let y := Nat.nth P (i+1)
+  have h := Nat.nth_strictMono inf
+  have ny : n < y := h (Nat.lt_succ_self _)
+  have py : P y := Nat.nth_mem_of_infinite inf _
+  have least (z : ℕ) (lt : n < z) (p : P z) : y ≤ z := by
+    obtain ⟨k,rfl⟩ := Nat.subset_range_nth (p:=P) (show z ∈ Set.ofPred P from p)
+    exact h.monotone (h.lt_iff_lt.mp lt)
+  obtain ⟨j,l,r⟩ := bracket n (Nat.nth_mem_of_infinite inf _)
+  obtain ⟨u,v,w,b⟩ := choices (hi.trans (h.id_le i)) l r
+  refine ⟨j,l,r,?_⟩
+  have ne (d : ℕ) (neg : ¬ P (n+d)) : y ≠ n+d := fun e => neg (e ▸ py)
+  have n1 := ne 1 u
+  split
+  · rename_i h2
+    have := least _ (by omega : n < n+2) (v.mpr h2)
+    change y-n=2
     omega
-  · have bound := least (N+5) (by omega) h5
-    have e1 : M ≠ N+1 := fun h => h1 (h ▸ hM)
-    have e4 : M ≠ N+4 := fun h => h4 (h ▸ hM)
-    change M-N=2 ∨ M-N=3 ∨ M-N=5
-    omega
+  · rename_i h2
+    replace h2 := mt v.mp h2
+    have n2 := ne 2 h2
+    split
+    · rename_i h3
+      have := least _ (by omega : n < n+3) (w.mpr h3)
+      change y-n=3
+      omega
+    · rename_i h3
+      have n3 := ne 3 (mt w.mp h3)
+      have n4 := ne 4 (b h2).1
+      have := least _ (by omega : n < n+5) (b h2).2
+      change y-n=5
+      omega
 
-end TriangularGaps
+end TriGap
 
 theorem OMA.solution : type_of% @OMA.S_oeis_a242137.main := by
   intro n hn
-  simpa only [OMA.S_oeis_a242137.a, show n+1-1 = n-1+1 by omega] using
-    TriangularGaps.consecutive (n-1) (by omega)
+  obtain ⟨j,_,_,e⟩ := TriGap.jump (n-1) (by omega)
+  unfold a
+  rw [show n+1-1=n-1+1 by omega,e]
+  split_ifs <;> simp
